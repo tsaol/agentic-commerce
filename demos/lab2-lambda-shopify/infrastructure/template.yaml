@@ -1,0 +1,166 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Lab 2 - Agentic Commerce: Bedrock + Lambda + Shopify Integration
+
+Globals:
+  Function:
+    Runtime: python3.11
+    Timeout: 60
+    MemorySize: 256
+    Environment:
+      Variables:
+        MOCK_MODE: "true"
+        MODEL_ID: global.anthropic.claude-sonnet-4-6-v1
+        AWS_REGION_NAME: us-west-2
+        SESSIONS_TABLE: !Ref SessionsTable
+
+Parameters:
+  ShopifyStoreUrl:
+    Type: String
+    Default: ""
+    Description: Shopify store URL (e.g., your-store.myshopify.com)
+  ShopifyAccessToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Shopify Admin API access token
+  MockMode:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Enable mock mode (no external API calls)
+
+Resources:
+  # --- DynamoDB ---
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-sessions"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: session_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: session_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # --- API Gateway ---
+  ShoppingApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  # --- Lambda Functions ---
+  ShoppingAgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../lambda_functions/shopping_agent/
+      Handler: app.lambda_handler
+      Timeout: 120
+      MemorySize: 512
+      Environment:
+        Variables:
+          MOCK_MODE: !Ref MockMode
+          SHOPIFY_STORE_URL: !Ref ShopifyStoreUrl
+          SHOPIFY_ACCESS_TOKEN: !Ref ShopifyAccessToken
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource: "*"
+      Events:
+        Chat:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShoppingApi
+            Path: /chat
+            Method: POST
+        GetSession:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShoppingApi
+            Path: /session/{session_id}
+            Method: GET
+
+  OrderProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../lambda_functions/order_processor/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          MOCK_MODE: !Ref MockMode
+          SHOPIFY_STORE_URL: !Ref ShopifyStoreUrl
+          SHOPIFY_ACCESS_TOKEN: !Ref ShopifyAccessToken
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - events:PutEvents
+              Resource: "*"
+      Events:
+        OrderEvent:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source:
+                - "agentic-commerce"
+              detail-type:
+                - "OrderCreated"
+
+  WebhookHandlerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../lambda_functions/webhook_handler/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          MOCK_MODE: !Ref MockMode
+          SHOPIFY_WEBHOOK_SECRET: ""
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+      Events:
+        Webhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShoppingApi
+            Path: /webhooks/shopify
+            Method: POST
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway URL
+    Value: !Sub "https://${ShoppingApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  ShoppingAgentFunctionArn:
+    Description: Shopping Agent Lambda ARN
+    Value: !GetAtt ShoppingAgentFunction.Arn
+  OrderProcessorFunctionArn:
+    Description: Order Processor Lambda ARN
+    Value: !GetAtt OrderProcessorFunction.Arn
+  WebhookHandlerFunctionArn:
+    Description: Webhook Handler Lambda ARN
+    Value: !GetAtt WebhookHandlerFunction.Arn
+  SessionsTableName:
+    Description: DynamoDB Sessions Table
+    Value: !Ref SessionsTable

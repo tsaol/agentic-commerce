@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "commerce": {
+      "command": "python3",
+      "args": ["mcp_servers/commerce_server.py"]
+    },
+    "inventory": {
+      "command": "python3",
+      "args": ["mcp_servers/inventory_server.py"]
+    },
+    "payment": {
+      "command": "python3",
+      "args": ["mcp_servers/payment_server.py"]
+    }
+  }
+}

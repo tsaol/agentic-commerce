@@ -1,0 +1,31 @@
+version: 2.0
+
+title: "Agentic Commerce on AWS"
+description: "Build AI shopping agents using Amazon Bedrock — from concept to production"
+
+defaultLocaleCode: en-US
+localeCodes:
+  - en-US
+  - zh-CN
+
+awsAccountConfig:
+  accountSources:
+    - workshop_studio
+  regionConfiguration:
+    deployableRegions:
+      recommended:
+        - us-west-2
+        - us-east-1
+    minAccessibleRegions: 1
+    maxAccessibleRegions: 1
+    accessibleRegions:
+      required:
+        - us-west-2
+  participantRole:
+    iamPolicies:
+      - static/iam_policy.json
+
+infrastructure:
+  cloudformationTemplates:
+    - templateLocation: infrastructure/cfn/base-stack.yaml
+      label: "Base Infrastructure"
